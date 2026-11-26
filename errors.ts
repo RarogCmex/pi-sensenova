@@ -22,9 +22,13 @@
  *     and `response_format:{type:"json_object"}` were all ACCEPTED (200) — so
  *     there is deliberately no blanket field-stripping pass.
  *
- * Overflow wording was NOT measured (an oversized-prompt probe was deliberately
- * not run during research); no speculative overflow rewrite ships here. See
- * README § "Not verified".
+ * Overflow wording was measured once by `live/check.ts` H (2026-11-26): a
+ * ~375k-token prompt is rejected with the opaque body
+ * `{"error":{"message":"inference request is invalid","type":"invalid_request_error","code":"400"}}`.
+ * It names neither a ceiling nor a token count, so there is no identifiable
+ * pattern to normalize and no rewrite ships — rewriting every
+ * `inference request is invalid` into `context_length_exceeded` would compact
+ * on unrelated payload errors. See README § "Not verified".
  */
 
 import { API_KEYS_URL, PROVIDER_ID } from "./models.ts";

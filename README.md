@@ -155,8 +155,32 @@ Pinned in `models.ts`, each backed by a measurement:
 
 Offline, 2026-11-26: `npm run typecheck` clean against pi 1.6.1 / pi-ai 1.6.1;
 `npm test` green (**86 tests**, wire-format across all five ids × every thinking
-level, real pi classifiers, fake-pi entry). Live, 2026-11-26 (`npm run live`,
-spend $0): results recorded below after the run.
+level, real pi classifiers, fake-pi entry). The no-network preload replaces
+`globalThis.fetch` with a throwing stub for the whole suite.
+
+Live, 2026-11-26 (`npm run live`, spend $0, key fingerprint `8efbcdacae92`):
+
+| Check | Result |
+|---|---|
+| A listing vs catalog | PASS — six ids, no stale catalog id, no overlay candidate |
+| B thinking off (`none`) | SKIP — wire field captured as `reasoning_effort:"none"`, but the gateway answered 429 before inference in every attempt |
+| C thinking low | PASS — glm-5.3 streamed 11 reasoning chars, `usage.reasoning=8` under `max_tokens=8` |
+| D tool round-trip | PASS — one `toolcall_end`, `stopReason=toolUse` |
+| E1 user parts array | PASS — flattened to a string and accepted (200) |
+| E2 two system messages | SKIP — both variants 429 before inference |
+| E3 assistant null content | SKIP — both the raw `content:null` control and the fixed body (`null` dropped + reverse `reasoning_content:""`) were 429 before inference in the final run, so neither the gateway's rule nor the fix's acceptance is ledgered; an earlier run accepted the fixed body with 200, so the fix path is plausible but unproven here |
+| F auth failure | PASS — garbage key → 401 `{"code":16,"message":"Forbidden"}`; rewrite stays non-retryable and non-overflow |
+| G cap oracles | PASS — glm-5.3 `[1,131072]`, flash `[1,131072]`, deepseek-flash `[1,393216]`, kimi-k3 `[1,1048576]` all named by free 400s, matching the catalog |
+| H oversized prompt | PASS (rejected) — ~375k-token prompt → HTTP 400 `{"error":{"message":"inference request is invalid","type":"invalid_request_error","code":"400"}}`: no ceiling and no context wording |
+
+The account plane hit its TPM/RPM wall during the run (`inference exceeds
+tpm/rpm limit`, no `Retry-After`), which is why the accepted-generation checks
+are intermittent; the designed-to-reject probes (cap oracle, auth) kept
+answering through the wall, matching the research finding that validation runs
+before rate accounting. Every call is itemized in
+`research/providers/sensenova/raw/build-ledger.json`; pricing fields are 0, so
+the derived cost is $0.000000 (credits are not USD and no provider counter
+exists).
 
 Research probes, 2026-11-26 (free, recorded in
 `research/providers/sensenova/raw/`): 18/20 keys alive and one entitlement
@@ -166,15 +190,34 @@ switch changes the reasoning budget; no accepted generation over 8 output tokens
 
 ## Not verified
 
-- **Context windows**: the listing's `context_length` values are hypotheses. The
-  oversized-prompt probe that would settle them was deliberately not run during
-  research; `live/check.ts` H runs one expected-to-be-rejected overshoot and
-  records the result. An acceptance means the window is larger than advertised.
-- **Overflow wording**: no recorded oversized-prompt body existed when this
-  plugin was written, so no overflow rewrite ships. Check H captures the actual
-  wording; add a measured pattern to `errors.ts` only from that recording.
-- **Streaming usage / finish reasons**: `live/check.ts` B asserts usage arrives
-  in the SSE stream; research probing used non-streaming curl.
+- **Context windows**: the listing's `context_length` values remain hypotheses.
+  The one oversized-prompt probe (`live/check.ts` H, 2026-11-26) was rejected
+  with an opaque `inference request is invalid` body that names neither a
+  ceiling nor a token count, so it did not settle the window (and cannot tell
+  token-count rejection from a request-size limit).
+- **Overflow wording**: the measured oversized rejection is generic, so there
+  is no identifiable pattern to normalize. pi's built-in overflow matcher does
+  not recognise it, which means auto-compaction likely does not fire on this
+  gateway until a future recording shows a specific wording. No speculative
+  rewrite ships — rewriting every `inference request is invalid` into
+  `context_length_exceeded` would compact on unrelated payload errors.
+- **Shared prompt+output budget**: the free cap-oracle bounds `max_tokens` alone
+  (`[1, N]`); whether the gateway also enforces `prompt_tokens + max_tokens ≤
+  context_length` was not measured. pi omits `max_tokens` unless the caller sets
+  one (agent default is 0), so ordinary turns are unaffected; a user-configured
+  ceiling near the compaction boundary is the case to watch.
+- **`reasoning_effort:"none"` behavioural effect**: legality is measured (the
+  enum 400 lists `none`), and the bytes are asserted, but every live attempt to
+  generate with it was throttled before inference; no `reasoning_tokens=0`
+  readout exists outside glm-5.3's level sweep.
+- **Multiple-system-message handling**: both raw and merged variants were
+  throttled before inference; the merge ships on the reference plugins' report
+  plus the offline wire assertion, not on a live acceptance.
+- **`assistant.content:null` rule**: the fixed variant was accepted once; the
+  raw null control was throttled, so the gateway's own rejection wording is
+  unknown.
+- **Streaming usage**: verified in check C (usage parsed from the SSE stream).
+  Finish reasons are verified (`length`, `toolUse`).
 - **Messages / Responses surfaces**, image generation, the `.ai` host, and
   per-level thinking behaviour beyond glm-5.3.
 

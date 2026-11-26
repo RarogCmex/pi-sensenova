@@ -50,11 +50,18 @@ import { DEFAULT_BASE_URL, entryToModel } from "../models.ts";
 
 const api = openAICompletionsApi();
 let failures = 0;
+let skips = 0;
 
 function report(name: string, ok: boolean, detail: string): void {
   const tag = ok ? "PASS" : "FAIL";
   if (!ok) failures++;
   console.log(`\n[${tag}] ${name}\n${detail.replace(/^/gm, "  ")}`);
+}
+
+/** Throttled before inference: an honest gap, not a plugin failure. */
+function reportSkip(name: string, detail: string): void {
+  skips++;
+  console.log(`\n[SKIP] ${name}\n${detail.replace(/^/gm, "  ")}`);
 }
 
 function info(name: string, detail: string): void {
@@ -328,16 +335,21 @@ async function main(): Promise<void> {
       maxTokens: 8,
     });
     const u = r.usage;
-    addRow({ id: "gen-off-deepseek-flash", model: "deepseek-flash", surface: "/v1/chat/completions", status: r.status, promptTokens: u.input, completionTokens: u.output, reasoningTokens: u.reasoning ?? null, class: "free-tier-generation", note: `effort=${JSON.stringify(r.sent.reasoning_effort)}` });
-    report(
-      "B: thinking off (reasoning_effort=none) — streaming turn + usage (free-tier id)",
-      r.status === 200 && !r.errorMessage && u.input > 0 && u.output > 0 && r.sent.reasoning_effort === "none",
-      [
-        `sent: max_tokens=${r.sent.max_tokens} reasoning_effort=${JSON.stringify(r.sent.reasoning_effort)} stream_options=${JSON.stringify(r.sent.stream_options)}`,
-        `usage: input=${u.input} output=${u.output} reasoning=${u.reasoning ?? "n/a"}; finish: ${r.stopReason}`,
-        `answer: ${JSON.stringify(r.text.slice(0, 40))}; usage in SSE: ${/"usage"\s*:/.test(r.raw)}`,
-      ].join("\n"),
-    );
+    addRow({ id: "gen-off-deepseek-flash", model: "deepseek-flash", surface: "/v1/chat/completions", status: r.status, promptTokens: u.input, completionTokens: u.output, reasoningTokens: u.reasoning ?? null, class: r.status === 200 ? "free-tier-generation" : "free-rejection", note: `effort=${JSON.stringify(r.sent.reasoning_effort)}` });
+    const detail = [
+      `sent: max_tokens=${r.sent.max_tokens} reasoning_effort=${JSON.stringify(r.sent.reasoning_effort)} stream_options=${JSON.stringify(r.sent.stream_options)}`,
+      `usage: input=${u.input} output=${u.output} reasoning=${u.reasoning ?? "n/a"}; finish: ${r.stopReason}`,
+      `answer: ${JSON.stringify(r.text.slice(0, 40))}; usage in SSE: ${/"usage"\s*:/.test(r.raw)}`,
+      `raw: ${(r.errorMessage ?? "").slice(0, 160)}`,
+    ].join("\n");
+    if (r.status === 429) reportSkip("B: thinking off — rate limited before inference", detail);
+    else {
+      report(
+        "B: thinking off (reasoning_effort=none) — streaming turn + usage (free-tier id)",
+        r.status === 200 && !r.errorMessage && u.input > 0 && u.output > 0 && r.sent.reasoning_effort === "none",
+        detail,
+      );
+    }
   }
 
   // C: thinking low — reasoning must actually be produced.
@@ -348,16 +360,21 @@ async function main(): Promise<void> {
       maxTokens: 8,
     });
     const u = r.usage;
-    addRow({ id: "gen-low-glm53", model: "glm-5.3", surface: "/v1/chat/completions", status: r.status, promptTokens: u.input, completionTokens: u.output, reasoningTokens: u.reasoning ?? null, class: "free-tier-generation", note: `effort=${r.sent.reasoning_effort}` });
-    report(
-      "C: thinking low — reasoning readout (free-tier id)",
-      r.status === 200 && !r.errorMessage && (r.reasoning.length > 0 || (u.reasoning ?? 0) > 0 || /reasoning_content/.test(r.raw)),
-      [
-        `sent reasoning_effort=${r.sent.reasoning_effort}`,
-        `reasoning chars=${r.reasoning.length}; usage reasoning=${u.reasoning ?? "n/a"}; output=${u.output}`,
-        `answer: ${JSON.stringify(r.text.slice(0, 40))}; finish: ${r.stopReason}`,
-      ].join("\n"),
-    );
+    addRow({ id: "gen-low-glm53", model: "glm-5.3", surface: "/v1/chat/completions", status: r.status, promptTokens: u.input, completionTokens: u.output, reasoningTokens: u.reasoning ?? null, class: r.status === 200 ? "free-tier-generation" : "free-rejection", note: `effort=${r.sent.reasoning_effort}` });
+    const detail = [
+      `sent reasoning_effort=${r.sent.reasoning_effort}`,
+      `reasoning chars=${r.reasoning.length}; usage reasoning=${u.reasoning ?? "n/a"}; output=${u.output}`,
+      `answer: ${JSON.stringify(r.text.slice(0, 40))}; finish: ${r.stopReason}`,
+      `raw: ${(r.errorMessage ?? "").slice(0, 160)}`,
+    ].join("\n");
+    if (r.status === 429) reportSkip("C: thinking low — rate limited before inference", detail);
+    else {
+      report(
+        "C: thinking low — reasoning readout (free-tier id)",
+        r.status === 200 && !r.errorMessage && (r.reasoning.length > 0 || (u.reasoning ?? 0) > 0 || /reasoning_content/.test(r.raw)),
+        detail,
+      );
+    }
   }
 
   // D: tool round-trip (free-tier id; slightly larger ceiling for the call args).
@@ -373,16 +390,21 @@ async function main(): Promise<void> {
       tools: [weatherTool],
     });
     const u = r.usage;
-    addRow({ id: "tool-glm53", model: "glm-5.3", surface: "/v1/chat/completions", status: r.status, promptTokens: u.input, completionTokens: u.output, reasoningTokens: u.reasoning ?? null, class: "free-tier-generation", note: `toolcalls=${r.toolCalls}` });
-    report(
-      "D: function tool round-trip (free-tier id)",
-      r.status === 200 && !r.errorMessage && r.toolCalls >= 1 && r.stopReason?.startsWith("done:") === true,
-      [
-        `toolcall_end events: ${r.toolCalls}; finish: ${r.stopReason}`,
-        `sent tools: ${Array.isArray(r.sent.tools) ? r.sent.tools.length : 0}`,
-        `answer: ${JSON.stringify(r.text.slice(0, 60))}`,
-      ].join("\n"),
-    );
+    addRow({ id: "tool-glm53", model: "glm-5.3", surface: "/v1/chat/completions", status: r.status, promptTokens: u.input, completionTokens: u.output, reasoningTokens: u.reasoning ?? null, class: r.status === 200 ? "free-tier-generation" : "free-rejection", note: `toolcalls=${r.toolCalls}` });
+    const detail = [
+      `toolcall_end events: ${r.toolCalls}; finish: ${r.stopReason}`,
+      `sent tools: ${Array.isArray(r.sent.tools) ? r.sent.tools.length : 0}`,
+      `answer: ${JSON.stringify(r.text.slice(0, 60))}`,
+      `raw: ${(r.errorMessage ?? "").slice(0, 160)}`,
+    ].join("\n");
+    if (r.status === 429) reportSkip("D: tool round-trip — rate limited before inference", detail);
+    else {
+      report(
+        "D: function tool round-trip (free-tier id)",
+        r.status === 200 && !r.errorMessage && r.toolCalls >= 1 && r.stopReason?.startsWith("done:") === true,
+        detail,
+      );
+    }
   }
 
   // E: request shapes pi produces, with the hook applied (free-tier ids).
@@ -392,13 +414,17 @@ async function main(): Promise<void> {
       userContent: [{ type: "text", text: "Reply with exactly: ok" }],
       maxTokens: 8,
     });
-    addRow({ id: "shape-parts-array", model: "glm-5.3", surface: "/v1/chat/completions", status: flat.status, promptTokens: flat.usage.input, completionTokens: flat.usage.output, reasoningTokens: flat.usage.reasoning ?? null, class: "free-tier-generation", note: `user.content=${typeof (flat.sent.messages ?? []).find((m: any) => m?.role === "user")?.content}` });
+    addRow({ id: "shape-parts-array", model: "glm-5.3", surface: "/v1/chat/completions", status: flat.status, promptTokens: flat.usage.input, completionTokens: flat.usage.output, reasoningTokens: flat.usage.reasoning ?? null, class: flat.status === 200 ? "free-tier-generation" : "free-rejection", note: `user.content=${typeof (flat.sent.messages ?? []).find((m: any) => m?.role === "user")?.content}` });
     const userMsg = (flat.sent.messages ?? []).find((m: any) => m?.role === "user");
-    report(
-      "E1: user parts array flattened then accepted (free-tier id)",
-      flat.status === 200 && !flat.errorMessage && typeof userMsg?.content === "string",
-      [`wire user.content type: ${Array.isArray(userMsg?.content) ? "array (BUG)" : typeof userMsg?.content}`, `answer: ${JSON.stringify(flat.text.slice(0, 40))}`].join("\n"),
-    );
+    const detail = [`wire user.content type: ${Array.isArray(userMsg?.content) ? "array (BUG)" : typeof userMsg?.content}`, `answer: ${JSON.stringify(flat.text.slice(0, 40))}`, `raw: ${(flat.errorMessage ?? "").slice(0, 160)}`].join("\n");
+    if (flat.status === 429) reportSkip("E1: user parts array — rate limited before inference", detail);
+    else {
+      report(
+        "E1: user parts array flattened then accepted (free-tier id)",
+        flat.status === 200 && !flat.errorMessage && typeof userMsg?.content === "string",
+        detail,
+      );
+    }
   }
   {
     // Two consecutive system messages, unmerged vs the plugin's merged form.
@@ -424,14 +450,19 @@ async function main(): Promise<void> {
       reasoning_effort: "none",
     });
     addRow({ id: "shape-merged-system", model: "deepseek-flash", surface: "/v1/chat/completions", status: merged.status, promptTokens: null, completionTokens: null, reasoningTokens: null, class: merged.status === 200 ? "free-tier-generation" : "free-rejection", note: `merged system message; status ${merged.status}` });
-    report(
-      "E2: consecutive system messages — raw vs merged (free-tier id)",
-      merged.status === 200 && !/error/i.test(merged.text),
-      [
-        `unmerged two-system: HTTP ${twoSystem.status} ${twoSystem.text.slice(0, 120)}`,
-        `merged single system: HTTP ${merged.status} ${merged.text.slice(0, 120)}`,
-      ].join("\n"),
-    );
+    const detail = [
+      `unmerged two-system: HTTP ${twoSystem.status} ${twoSystem.text.slice(0, 120)}`,
+      `merged single system: HTTP ${merged.status} ${merged.text.slice(0, 120)}`,
+    ].join("\n");
+    if (twoSystem.status === 429 && merged.status === 429) {
+      reportSkip("E2: consecutive system messages — rate limited before either request", detail);
+    } else {
+      report(
+        "E2: consecutive system messages — raw vs merged (free-tier id)",
+        merged.status === 200 && !/error/i.test(merged.text),
+        detail,
+      );
+    }
   }
   {
     // Assistant tool-call history with content null, then a tool result.
@@ -465,14 +496,19 @@ async function main(): Promise<void> {
       reasoning_effort: "none",
     });
     addRow({ id: "shape-assistant-null-fixed", model: "deepseek-flash", surface: "/v1/chat/completions", status: fixedWithReasoning.status, promptTokens: null, completionTokens: null, reasoningTokens: null, class: fixedWithReasoning.status === 200 ? "free-tier-generation" : "free-rejection", note: `null dropped + reasoning_content=""; status ${fixedWithReasoning.status}` });
-    report(
-      "E3: assistant null-content history, raw vs fixed (free-tier id)",
-      fixedWithReasoning.status === 200 && !/error/i.test(fixedWithReasoning.text),
-      [
-        `raw content=null: HTTP ${rawNull.status} ${rawNull.text.slice(0, 140)}`,
-        `fixed (null dropped + reasoning_content=""): HTTP ${fixedWithReasoning.status} ${fixedWithReasoning.text.slice(0, 140)}`,
-      ].join("\n"),
-    );
+    const detail = [
+      `raw content=null: HTTP ${rawNull.status} ${rawNull.text.slice(0, 140)}`,
+      `fixed (null dropped + reasoning_content=""): HTTP ${fixedWithReasoning.status} ${fixedWithReasoning.text.slice(0, 140)}`,
+    ].join("\n");
+    if (rawNull.status === 429 && fixedWithReasoning.status === 429) {
+      reportSkip("E3: assistant null-content history — rate limited before either request", detail);
+    } else {
+      report(
+        "E3: assistant null-content history, raw vs fixed (free-tier id)",
+        fixedWithReasoning.status === 200 && !/error/i.test(fixedWithReasoning.text),
+        detail,
+      );
+    }
   }
 
   // F: auth failure path with a garbage key (free rejection) + rewrite safety.
@@ -560,10 +596,10 @@ async function main(): Promise<void> {
   }
 
   if (failures > 0) {
-    console.log(`\n${failures} check(s) FAILED`);
+    console.log(`\n${failures} check(s) FAILED, ${skips} skipped (rate limited)`);
     process.exitCode = 1;
   } else {
-    console.log("\nall live checks passed");
+    console.log(`\nall live checks passed (${skips} skipped: rate limited)`);
   }
 }
 
