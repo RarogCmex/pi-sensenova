@@ -182,6 +182,15 @@ before rate accounting. Every call is itemized in
 the derived cost is $0.000000 (credits are not USD and no provider counter
 exists).
 
+Real-pi pass, 2026-11-26 (isolated `$HOME`, spend $0): `pi install <this dir>`
+succeeds; with `SENSENOVA_API_KEY` set, `pi --list-models` shows all five
+`sensenova` rows with the catalog's context/output/thinking/image metadata; a
+print-mode run (`pi --model sensenova/glm-5.3 -p hi --no-session --no-tools`) with
+a garbage key prints the rewritten auth sentence verbatim and exits 1, proving
+the transient rewrite survives print mode (the trap a `turn_end` entry would
+break). Without a credential the provider stays hidden, as expected for an
+unauthenticated API-key provider.
+
 Research probes, 2026-11-26 (free, recorded in
 `research/providers/sensenova/raw/`): 18/20 keys alive and one entitlement
 plane; six-id listing; per-model reasoning sets; per-model output caps; surface
