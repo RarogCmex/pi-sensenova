@@ -95,29 +95,34 @@ export const UNKNOWN_MODEL_DEFAULTS = {
 } as const;
 
 /**
- * Family guesses for an id this build has never measured. They only fill the
+ * Family defaults for an id this build has never measured. They only fill the
  * window/output fields; an unseen model gets `reasoning: false` and therefore no
  * thinking map at all (an unmeasured id must not be sent a thinking parameter —
  * pitfalls T27). Zero cost, because no price exists for an unlisted id.
+ *
+ * A single table drives both guesses so a new family is added in one place.
  */
+const FAMILY_DEFAULTS = [
+  { re: /^glm-/i, contextWindow: 1_048_576, maxTokens: 131_072 },
+  { re: /^deepseek-/i, contextWindow: 1_048_576, maxTokens: 393_216 },
+  { re: /^kimi-/i, contextWindow: 1_048_576, maxTokens: 65_536 },
+  { re: /^sensenova-/i, contextWindow: 262_144, maxTokens: 65_536 },
+] as const;
+
+function guessFamily(id: string): (typeof FAMILY_DEFAULTS)[number] | undefined {
+  return FAMILY_DEFAULTS.find((family) => family.re.test(id));
+}
+
 export function guessContext(id: string, discovered?: DiscoveredLimits): number {
   if (discovered?.contextLength && discovered.contextLength > 0) return discovered.contextLength;
-  if (/^glm-/i.test(id)) return 1_048_576;
-  if (/^deepseek-/i.test(id)) return 1_048_576;
-  if (/^kimi-/i.test(id)) return 1_048_576;
-  if (/^sensenova-/i.test(id)) return 262_144;
-  return UNKNOWN_MODEL_DEFAULTS.contextWindow;
+  return guessFamily(id)?.contextWindow ?? UNKNOWN_MODEL_DEFAULTS.contextWindow;
 }
 
 export function guessMaxTokens(id: string, discovered?: DiscoveredLimits): number {
   if (discovered?.maxOutputLength && discovered.maxOutputLength > 0) {
     return discovered.maxOutputLength;
   }
-  if (/^glm-/i.test(id)) return 131_072;
-  if (/^deepseek-/i.test(id)) return 393_216;
-  if (/^kimi-/i.test(id)) return 65_536;
-  if (/^sensenova-/i.test(id)) return 65_536;
-  return UNKNOWN_MODEL_DEFAULTS.maxTokens;
+  return guessFamily(id)?.maxTokens ?? UNKNOWN_MODEL_DEFAULTS.maxTokens;
 }
 
 export function unknownModelToModel(

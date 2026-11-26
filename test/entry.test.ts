@@ -37,6 +37,29 @@ function run(handlers: Map<string, Handler[]>, event: string, payload: any, cont
   return result;
 }
 
+/** pi's `_replaceMessageInPlace`: mutate the stored object, keep its identity. */
+function replaceInPlace(target: Record<string, any>, replacement: Record<string, any>): void {
+  for (const key of Object.keys(target)) delete target[key];
+  Object.assign(target, replacement);
+}
+
+/**
+ * Run a full turn: message_end → in-place replacement → turn_end.
+ * Mirrors pi's actual sequence so the test proves the handlers cooperate
+ * correctly (the P51 trap: turn_end must see the rewrite, not the raw text).
+ */
+function runTurn(
+  handlers: Map<string, Handler[]>,
+  message: Record<string, any>,
+  options: { hasUI?: boolean; entries?: any[] } = {},
+): { message: Record<string, any>; endResult: any; turnResult: any } {
+  const { hasUI = true, entries = [] } = options;
+  const endResult = run(handlers, "message_end", { message });
+  if (endResult?.message) replaceInPlace(message, endResult.message);
+  const turnResult = run(handlers, "turn_end", { outcome: "error", message, entries }, { hasUI });
+  return { message, endResult, turnResult };
+}
+
 const AUTH_RAW = '401: {"error": {"code": 16,"message": "Forbidden"}}';
 
 describe("extension wiring", () => {
@@ -147,5 +170,25 @@ describe("extension wiring", () => {
       { hasUI: true },
     );
     assert.equal(result, undefined);
+  });
+
+  test("turn_end sees the message_end rewrite, not the raw text (P51 trap)", () => {
+    const { pi, handlers } = fakePi();
+    sensenovaExtension(pi);
+    const message: Record<string, any> = {
+      role: "assistant",
+      stopReason: "error",
+      provider: "sensenova",
+      errorMessage: AUTH_RAW,
+    };
+    const { message: finalMessage, turnResult } = runTurn(handlers, message);
+
+    // The message was rewritten in-place by message_end
+    assert.match(finalMessage.errorMessage, /authentication failed \(HTTP 401\)/);
+    assert.ok(finalMessage.errorMessage.includes("sensenova.ai/token-plan"));
+
+    // turn_end still fires on the rewritten text and appends the help entry
+    assert.equal(turnResult?.entries?.length, 1);
+    assert.equal(turnResult?.entries[0].customType, "sensenova-auth-help");
   });
 });

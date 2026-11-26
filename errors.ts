@@ -163,6 +163,24 @@ export function mergeSystemRuns(
 }
 
 /**
+ * Chain a sequence of payload transforms. Each transform returns a new payload
+ * when it changes anything, or undefined to leave the input untouched. The
+ * helper threads the result through the chain and returns undefined when no
+ * transform produced a change, so the caller can skip the copy.
+ */
+export function applyTransforms(
+  payload: Record<string, any>,
+  transforms: readonly ((payload: Record<string, any>) => Record<string, any> | undefined)[],
+): Record<string, any> | undefined {
+  let current = payload;
+  for (const transform of transforms) {
+    const next = transform(current);
+    if (next !== undefined) current = next;
+  }
+  return current === payload ? undefined : current;
+}
+
+/**
  * The single `before_provider_request` transform. Returns a new payload when a
  * change was made, otherwise undefined so the caller leaves the original
  * untouched. Pure and non-mutating.
@@ -175,11 +193,5 @@ export function fixSensenovaPayload(
   payload: Record<string, any>,
 ): Record<string, any> | undefined {
   if (!payload || typeof payload !== "object") return undefined;
-  const flattened = flattenMessageContent(payload);
-  const base = flattened ?? payload;
-  const nulled = dropNullAssistantContent(base);
-  const nextBase = nulled ?? base;
-  const merged = mergeSystemRuns(nextBase);
-  const result = merged ?? nextBase;
-  return result === payload ? undefined : result;
+  return applyTransforms(payload, [flattenMessageContent, dropNullAssistantContent, mergeSystemRuns]);
 }
