@@ -1,0 +1,38 @@
+{
+  "name": "@rarogcmex/pi-sensenova",
+  "version": "0.1.0",
+  "description": "SenseNova (商汤日日新) provider for pi — token.sensenova.cn chat catalog, reasoning_effort thinking control, /login and a readable auth/rate-limit error layer.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-coding-agent",
+    "sensenova",
+    "sense",
+    "openai-compat"
+  ],
+  "scripts": {
+    "test": "node --test --import ./test/no-network.ts 'test/*.test.ts'",
+    "typecheck": "tsc -p tsconfig.json",
+    "check": "npm run typecheck && npm test",
+    "live": "node live/check.ts",
+    "readme:check": "node scripts/sync-readme-model-table.mjs --check"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    }
+  }
+}
