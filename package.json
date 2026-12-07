@@ -7,6 +7,14 @@
   "engines": {
     "node": ">=22.19.0"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RarogCmex/pi-sensenova.git"
+  },
+  "bugs": {
+    "url": "https://github.com/RarogCmex/pi-sensenova/issues"
+  },
+  "homepage": "https://github.com/RarogCmex/pi-sensenova#readme",
   "keywords": [
     "pi-package",
     "pi",
@@ -34,5 +42,8 @@
     "@earendil-works/pi-coding-agent": {
       "optional": true
     }
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

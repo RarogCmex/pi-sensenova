@@ -7,7 +7,7 @@ as `sensenova`.
 ```bash
 node scripts/link-pi.mjs     # once: link the installed pi's own packages
 npm run check                # typecheck + offline tests
-pi install <this-directory>  # or: pi install github:…/pi-sensenova
+pi install git:github.com/RarogCmex/pi-sensenova@main
 /login sensenova             # stores the key, or export SENSENOVA_API_KEY
 ```
 
@@ -182,7 +182,7 @@ before rate accounting. Every call is itemized in
 the derived cost is $0.000000 (credits are not USD and no provider counter
 exists).
 
-Real-pi pass, 2026-11-26 (isolated `$HOME`, spend $0): `pi install <this dir>`
+Real-pi pass, 2026-11-26 (isolated `$HOME`, spend $0): `pi install`
 succeeds; with `SENSENOVA_API_KEY` set, `pi --list-models` shows all five
 `sensenova` rows with the catalog's context/output/thinking/image metadata; a
 print-mode run (`pi --model sensenova/glm-5.3 -p hi --no-session --no-tools`) with
