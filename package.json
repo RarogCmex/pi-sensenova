@@ -1,6 +1,6 @@
 {
   "name": "@rarogcmex/pi-sensenova",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "SenseNova (商汤日日新) provider for pi — token.sensenova.cn chat catalog, reasoning_effort thinking control, /login and a readable auth/rate-limit error layer.",
   "type": "module",
   "license": "MIT",
