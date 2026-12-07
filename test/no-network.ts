@@ -31,3 +31,15 @@ const blocked = (): never => {
 };
 
 globalThis.fetch = blocked as unknown as typeof fetch;
+
+// Ambient-switch isolation. The provider must honour SENSENOVA_BASE_URL (a proxy/mirror override) at
+// runtime — that is its override/switch contract — so the default arguments of
+// the resolvers keep reading process.env. The consequence is that a developer
+// who exports one of them cannot run the suite: the assertions on the default
+// endpoint, surface or FX rate then fail for a correct plugin. Cleared before
+// any source module is imported. Keep in sync with the *_ENV_VAR constants in
+// the source; spelled out because a preload must not import the tree it is
+// isolating. Tests that need a switch pass it explicitly.
+for (const name of ["SENSENOVA_BASE_URL"]) {
+  delete process.env[name];
+}
